@@ -57,3 +57,4 @@ h1,h2{font-size:15px;font-weight:600;margin:0 0 10px}
 .warn{color:#ffb1a9}
 .banner{background:#ff7a6e;color:#240a07;padding:7px 14px;font-weight:600}
 .pair{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.fatal{margin:0;height:100%;display:flex;align-items:center;justify-content:center;padding:24px;text-align:center;font-size:15px}

@@ -14,7 +14,10 @@ const video = fixture('green-red.mp4'), image = fixture('blue.png');
 
 let failed = 0;
 const check = (name, ok, detail = '') => { console.log(`${ok ? 'PASS' : 'FAIL'} ${name} ${detail}`); if (!ok) failed++; };
-const args = ['.', `--user-data-dir=${join(home, 'data')}`, ...(process.platform === 'linux' ? ['--no-sandbox', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] : [])];
+// machines without a GPU (CI virtual machines) need Chromium's software renderer
+const software = process.platform === 'linux' || process.env.IFY_SOFTWARE_GL === '1';
+const args = ['.', `--user-data-dir=${join(home, 'data')}`, ...(process.platform === 'linux' ? ['--no-sandbox'] : []),
+  ...(software ? ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] : [])];
 const errors = [];
 const start = async () => {
   const app = await _electron.launch({ args });
