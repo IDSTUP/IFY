@@ -12,8 +12,23 @@ const home = mkdtempSync(join(tmpdir(), 'ify-e2e-'));
 const fixture = (name) => fileURLToPath(new URL(`./fixtures/${name}`, import.meta.url));
 const video = fixture('green-red.mp4'), image = fixture('blue.png');
 
-let failed = 0;
-const check = (name, ok, detail = '') => { console.log(`${ok ? 'PASS' : 'FAIL'} ${name} ${detail}`); if (!ok) failed++; };
+// The x64 app on an Apple Silicon runner is translated by Rosetta as it runs, and each step takes far
+// longer than native. The checks are the same everywhere; only how long they wait differs.
+const translated = process.platform === 'darwin' && process.arch === 'arm64' && process.env.IFY_EXPECT_ARCH === 'x64';
+const stepTimeout = translated ? 90_000 : 8_000;
+const colourTimeout = translated ? 90_000 : 15_000;
+
+let failed = 0, last = Date.now();
+const check = (name, ok, detail = '') => {
+  console.log(`${ok ? 'PASS' : 'FAIL'} ${name} ${detail} (${((Date.now() - last) / 1000).toFixed(1)} s)`);
+  last = Date.now();
+  if (!ok) failed++;
+};
+/** Waits until a condition holds, for effects that reach the screen or the disk after the action returns. */
+const until = async (condition) => {
+  for (const end = Date.now() + stepTimeout; !(await condition()) && Date.now() < end; ) await new Promise((r) => setTimeout(r, 100));
+  return condition();
+};
 const args = ['.', `--user-data-dir=${join(home, 'data')}`, ...(process.platform === 'linux' ? ['--no-sandbox', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] : [])];
 const errors = [];
 const start = async () => {
@@ -23,7 +38,7 @@ const start = async () => {
   const page = await app.firstWindow({ timeout: 180_000 });
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
-  page.setDefaultTimeout(8000);
+  page.setDefaultTimeout(stepTimeout);
   try {
     await page.getByRole('button', { name: 'Visual' }).waitFor({ timeout: 120_000 });
     console.log(`window ready after ${Math.round((Date.now() - began) / 1000)} s`);
@@ -48,7 +63,7 @@ const is = (c, rgb) => c.every((v, i) => Math.abs(v - rgb[i]) < 40);
 /** Waits for a canvas position to satisfy a test, and reports the colour it saw last. */
 const shows = async (name, page, selector, fx, fy, ok) => {
   let seen;
-  for (const end = Date.now() + 15000; ; await page.waitForTimeout(100)) {
+  for (const end = Date.now() + colourTimeout; ; await page.waitForTimeout(100)) {
     seen = await pixel(page, selector, fx, fy);
     if (ok(seen) || Date.now() > end) break;
   }
@@ -116,7 +131,7 @@ try {
 
   // outputs
   await page.getByRole('button', { name: 'โปรเจกเตอร์', exact: true }).click();
-  const [out] = await Promise.all([app.waitForEvent('window'), page.getByRole('button', { name: 'เปิดเอาต์พุต' }).click()]);
+  const [out] = await Promise.all([app.waitForEvent('window', { timeout: stepTimeout }), page.getByRole('button', { name: 'เปิดเอาต์พุต' }).click()]);
   await shows('output window shows the stage', out, '#out', 576 / 1920, 700 / 1080, (c) => is(c, [255, 255, 0]));
   await page.getByLabel('ซ้าย', { exact: true }).last().fill('40');
   await shows('soft edge dims the left side', out, '#out', 0.2, 700 / 1080, (c) => c[0] > 0 && c[0] < 225);
@@ -145,18 +160,19 @@ try {
   await page.getByRole('button', { name: 'หยุด' }).click();
 
   // unsaved work: "new" asks first, and cancel keeps everything
-  await app.evaluate(({ dialog }) => { dialog.showMessageBox = async () => ({ response: 0 }); });
+  await app.evaluate(({ dialog }) => { dialog.showMessageBox = async () => { globalThis.asked = true; return { response: 0 }; }; });
   const menu = (command) => app.evaluate(({ BrowserWindow }, c) => BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().endsWith('index.html')).webContents.send('menu', c), command);
   await menu('new');
+  const asked = await until(() => app.evaluate(() => globalThis.asked === true));
   await page.waitForTimeout(500);
-  check('new project asks before dropping unsaved work', (await page.locator('.view polygon').count()) === 6);
+  check('new project asks before dropping unsaved work', asked && (await page.locator('.view polygon').count()) === 6);
 
   // save, then reopen the app: the work comes back
   const file = join(home, 'show.ify');
   await app.evaluate(({ dialog }, path) => { dialog.showSaveDialog = async () => ({ canceled: false, filePath: path }); }, file);
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().endsWith('index.html')).webContents.send('menu', 'save'));
-  await page.waitForTimeout(900);
-  check('project file written', JSON.parse(readFileSync(file, 'utf8')).mapping.slices.length === 6);
+  const saved = () => { try { return JSON.parse(readFileSync(file, 'utf8')).mapping.slices.length === 6; } catch { return false; } };
+  check('project file written', await until(saved));
   await app.close();
   ({ app, page } = await start());
   await page.getByRole('button', { name: 'Mapping' }).click();
