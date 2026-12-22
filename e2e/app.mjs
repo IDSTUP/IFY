@@ -14,10 +14,7 @@ const video = fixture('green-red.mp4'), image = fixture('blue.png');
 
 let failed = 0;
 const check = (name, ok, detail = '') => { console.log(`${ok ? 'PASS' : 'FAIL'} ${name} ${detail}`); if (!ok) failed++; };
-// machines without a GPU (CI virtual machines) need Chromium's software renderer
-const software = process.platform === 'linux' || process.env.IFY_SOFTWARE_GL === '1';
-const args = ['.', `--user-data-dir=${join(home, 'data')}`, ...(process.platform === 'linux' ? ['--no-sandbox'] : []),
-  ...(software ? ['--use-gl=angle', '--use-angle=swiftshader-webgl', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] : [])];
+const args = ['.', `--user-data-dir=${join(home, 'data')}`, ...(process.platform === 'linux' ? ['--no-sandbox', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] : [])];
 const errors = [];
 const start = async () => {
   const app = await _electron.launch({ args });
@@ -57,6 +54,9 @@ const shows = async (name, page, selector, fx, fy, ok) => {
 
 try {
   let { app, page } = await start();
+  // CI says which chip the app under test is built for, so an Intel run cannot quietly test the other one
+  const arch = await app.evaluate(() => process.arch);
+  check('app runs for the expected chip', !process.env.IFY_EXPECT_ARCH || arch === process.env.IFY_EXPECT_ARCH, arch);
   const comp = 'main canvas';
   await page.waitForTimeout(800);
   check('visual renders', (await pixel(page, comp, 0.2, 0.5)).some((v) => v > 30));
