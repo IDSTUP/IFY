@@ -17,13 +17,16 @@ const check = (name, ok, detail = '') => { console.log(`${ok ? 'PASS' : 'FAIL'} 
 const args = ['.', `--user-data-dir=${join(home, 'data')}`, ...(process.platform === 'linux' ? ['--no-sandbox', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] : [])];
 const errors = [];
 const start = async () => {
-  const app = await _electron.launch({ args });
-  const page = await app.firstWindow();
+  // the first launch of the x64 app under Rosetta translates all of Chromium, which takes well over a minute
+  const began = Date.now();
+  const app = await _electron.launch({ args, timeout: 180_000 });
+  const page = await app.firstWindow({ timeout: 180_000 });
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
   page.setDefaultTimeout(8000);
   try {
-    await page.getByRole('button', { name: 'Visual' }).waitFor();
+    await page.getByRole('button', { name: 'Visual' }).waitFor({ timeout: 120_000 });
+    console.log(`window ready after ${Math.round((Date.now() - began) / 1000)} s`);
   } catch (e) {
     console.log('window says:', await page.locator('body').innerText());
     console.log('graphics:', JSON.stringify(await app.evaluate(({ app }) => app.getGPUFeatureStatus())));
@@ -45,7 +48,7 @@ const is = (c, rgb) => c.every((v, i) => Math.abs(v - rgb[i]) < 40);
 /** Waits for a canvas position to satisfy a test, and reports the colour it saw last. */
 const shows = async (name, page, selector, fx, fy, ok) => {
   let seen;
-  for (const end = Date.now() + 6000; ; await page.waitForTimeout(100)) {
+  for (const end = Date.now() + 15000; ; await page.waitForTimeout(100)) {
     seen = await pixel(page, selector, fx, fy);
     if (ok(seen) || Date.now() > end) break;
   }
@@ -58,8 +61,7 @@ try {
   const arch = await app.evaluate(() => process.arch);
   check('app runs for the expected chip', !process.env.IFY_EXPECT_ARCH || arch === process.env.IFY_EXPECT_ARCH, arch);
   const comp = 'main canvas';
-  await page.waitForTimeout(800);
-  check('visual renders', (await pixel(page, comp, 0.2, 0.5)).some((v) => v > 30));
+  await shows('visual renders', page, comp, 0.2, 0.5, (c) => c.some((v) => v > 30));
   await page.screenshot({ path: `${shots}/visual.png` });
 
   // media: stub the file dialog
