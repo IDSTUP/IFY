@@ -1,0 +1,38 @@
+name: Mac app
+on:
+  pull_request:
+  push:
+    branches: [master]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-15-intel, arch: x64, label: intel }
+          - { os: macos-15, arch: arm64, label: apple-silicon }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npx install-electron
+      - run: npm run typecheck && npm test
+      - run: brew list ffmpeg >/dev/null 2>&1 || brew install ffmpeg
+      - run: npm run e2e
+        timeout-minutes: 8
+      - run: npm run build && npx electron-builder --mac zip --${{ matrix.arch }} --publish never
+      - uses: actions/upload-artifact@v4
+        with:
+          name: IFY-mac-${{ matrix.label }}
+          path: release/*.zip
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screens-${{ matrix.label }}
+          path: e2e/shots
