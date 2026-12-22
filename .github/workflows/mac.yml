@@ -7,17 +7,36 @@ on:
 permissions:
   contents: read
 jobs:
-  build:
+  # makes the app to download; each is packaged on its own kind of Mac
+  package:
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { arch: x64, label: intel }
-          - { arch: arm64, label: apple-silicon }
-    # Both run on Apple Silicon, the Intel app under Rosetta: GitHub's Intel Macs are
-    # virtual machines with no usable GPU, where Electron cannot draw WebGL at all.
+          - { os: macos-15-intel, arch: x64, label: intel }
+          - { os: macos-15, arch: arm64, label: apple-silicon }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm run typecheck && npm test
+      - run: npm run build && npx electron-builder --mac zip --${{ matrix.arch }} --publish never
+      - uses: actions/upload-artifact@v4
+        with:
+          name: IFY-mac-${{ matrix.label }}
+          path: release/*.zip
+  # drives the real app. Both run on Apple Silicon, the Intel app under Rosetta: GitHub's
+  # Intel Macs are virtual machines with no usable GPU, where Electron cannot draw WebGL.
+  e2e:
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x64, arm64]
     runs-on: macos-15
-    timeout-minutes: 30
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -26,18 +45,12 @@ jobs:
       - run: npx install-electron
         env:
           ELECTRON_INSTALL_ARCH: ${{ matrix.arch }}
-      - run: npm run typecheck && npm test
       - run: npm run e2e
         env:
           IFY_EXPECT_ARCH: ${{ matrix.arch }}
         timeout-minutes: 8
-      - run: npm run build && npx electron-builder --mac zip --${{ matrix.arch }} --publish never
-      - uses: actions/upload-artifact@v4
-        with:
-          name: IFY-mac-${{ matrix.label }}
-          path: release/*.zip
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: screens-${{ matrix.label }}
+          name: screens-${{ matrix.arch }}
           path: e2e/shots
