@@ -1,16 +1,16 @@
 // Drives the real app: build, then `node e2e/app.mjs` (on Linux CI: xvfb-run -a npm run e2e)
 import { _electron } from 'playwright-core';
-import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const shots = 'e2e/shots';
 mkdirSync(shots, { recursive: true });
 const home = mkdtempSync(join(tmpdir(), 'ify-e2e-'));
-const video = join(home, 'green.mp4'), image = join(home, 'blue.png');
-execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=0x00ff00:s=320x180:d=3:r=30', '-pix_fmt', 'yuv420p', '-c:v', 'libx264', video]);
-execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=0x0000ff:s=320x180', '-frames:v', '1', image]);
+// green for 1.5 s then red for 1.5 s, and a plain blue picture
+const fixture = (name) => fileURLToPath(new URL(`./fixtures/${name}`, import.meta.url));
+const video = fixture('green-red.mp4'), image = fixture('blue.png');
 
 let failed = 0;
 const check = (name, ok, detail = '') => { console.log(`${ok ? 'PASS' : 'FAIL'} ${name} ${detail}`); if (!ok) failed++; };
@@ -35,6 +35,16 @@ const pixel = (page, selector, fx, fy) => page.evaluate(([s, x, y]) => {
 }, [selector, fx, fy]);
 const is = (c, rgb) => c.every((v, i) => Math.abs(v - rgb[i]) < 40);
 
+/** Waits for a canvas position to satisfy a test, and reports the colour it saw last. */
+const shows = async (name, page, selector, fx, fy, ok) => {
+  let seen;
+  for (const end = Date.now() + 6000; ; await page.waitForTimeout(100)) {
+    seen = await pixel(page, selector, fx, fy);
+    if (ok(seen) || Date.now() > end) break;
+  }
+  check(name, ok(seen), seen);
+};
+
 try {
   let { app, page } = await start();
   const comp = 'main canvas';
@@ -48,24 +58,26 @@ try {
   // leave one layer visible so colours are exact
   for (const name of ['ความทึบ Layer 2', 'ความทึบ Layer 3']) await page.getByLabel(name, { exact: true }).fill('0');
   const layer1 = page.locator('.track').last();
-  await layer1.getByRole('button', { name: 'green.mp4' }).click();
-  await page.waitForTimeout(1200);
-  check('video plays into the composition', is(await pixel(page, comp, 0.5, 0.5), [0, 255, 0]), await pixel(page, comp, 0.5, 0.5));
+  await layer1.getByRole('button', { name: 'green-red.mp4' }).click();
+  await shows('video shows its first frame', page, comp, 0.5, 0.5, (c) => is(c, [0, 255, 0]));
+  await page.getByRole('button', { name: 'เล่น', exact: true }).click();
+  await shows('video follows the clock', page, comp, 0.5, 0.5, (c) => is(c, [255, 0, 0]));
+  await page.getByRole('button', { name: 'หยุด' }).click();
+  await page.getByRole('button', { name: 'กลับต้น' }).click();
+  await shows('rewind returns the video to the start', page, comp, 0.5, 0.5, (c) => is(c, [0, 255, 0]));
   await layer1.getByRole('button', { name: 'blue.png' }).click();
-  await page.waitForTimeout(600);
-  check('image shows', is(await pixel(page, comp, 0.5, 0.5), [0, 0, 255]), await pixel(page, comp, 0.5, 0.5));
+  await shows('image shows', page, comp, 0.5, 0.5, (c) => is(c, [0, 0, 255]));
   await page.getByLabel('เพิ่ม effect').selectOption('invert');
   await page.getByLabel('ความแรงของ กลับสี').fill('100');
-  await page.waitForTimeout(300);
-  check('effect applies', is(await pixel(page, comp, 0.5, 0.5), [255, 255, 0]), await pixel(page, comp, 0.5, 0.5));
+  await shows('effect applies', page, comp, 0.5, 0.5, (c) => is(c, [255, 255, 0]));
 
   // mapping
   await page.getByRole('button', { name: 'Mapping' }).click();
   await page.waitForTimeout(400);
   const stage = '.view canvas';
-  const at = (x, y) => pixel(page, stage, x / 1920, y / 1080);
-  check('slice shows the composition', is(await at(576, 700), [255, 255, 0]), await at(576, 700));
-  check('outside the slices is black', is(await at(100, 1040), [0, 0, 0]));
+  const at = (name, x, y, ok) => shows(name, page, stage, x / 1920, y / 1080, ok);
+  await at('slice shows the composition', 576, 700, (c) => is(c, [255, 255, 0]));
+  await at('outside the slices is black', 100, 1040, (c) => is(c, [0, 0, 0]));
   const box = await page.locator('.view svg').boundingBox();
   const P = (x, y) => [box.x + (x / 1920) * box.width, box.y + (y / 1080) * box.height];
   const drag = async (a, b) => { await page.mouse.move(...P(...a)); await page.mouse.down(); await page.mouse.move(...P((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)); await page.mouse.move(...P(...b)); await page.mouse.up(); await page.waitForTimeout(250); };
@@ -80,7 +92,7 @@ try {
   await drag([384, 432], [300, 350]);
   const after = await points();
   check('dragging a corner moves only that corner', before.filter((v, i) => v !== after[i]).length === 1, `${before.filter((v, i) => v !== after[i]).length} slices changed`);
-  check('warped corner is painted', is(await at(360, 410), [255, 255, 0]), await at(360, 410));
+  await at('warped corner is painted', 360, 410, (c) => is(c, [255, 255, 0]));
   await page.getByRole('button', { name: 'ย้อนกลับ' }).click();
   check('one undo reverts the whole drag', (await points()).join() === before.join());
   await page.getByRole('button', { name: 'ทำซ้ำ' }).click();
@@ -93,20 +105,14 @@ try {
   // outputs
   await page.getByRole('button', { name: 'โปรเจกเตอร์', exact: true }).click();
   const [out] = await Promise.all([app.waitForEvent('window'), page.getByRole('button', { name: 'เปิดเอาต์พุต' }).click()]);
-  await out.waitForTimeout(1200);
-  check('output window shows the stage', is(await pixel(out, '#out', 576 / 1920, 700 / 1080), [255, 255, 0]), await pixel(out, '#out', 576 / 1920, 700 / 1080));
+  await shows('output window shows the stage', out, '#out', 576 / 1920, 700 / 1080, (c) => is(c, [255, 255, 0]));
   await page.getByLabel('ซ้าย', { exact: true }).last().fill('40');
-  await out.waitForTimeout(400);
-  const soft = await pixel(out, '#out', 0.2, 700 / 1080);
-  check('soft edge dims the left side', soft[0] < 225, soft);
+  await shows('soft edge dims the left side', out, '#out', 0.2, 700 / 1080, (c) => c[0] > 0 && c[0] < 225);
   await page.getByLabel('ชดเชยระดับสีดำ').fill('10');
-  await out.waitForTimeout(400);
-  const lifted = await pixel(out, '#out', 0.95, 0.97);
-  check('black level lift raises black outside the soft edge', lifted[0] >= 18 && lifted[0] <= 32, lifted);
+  await shows('black level lift raises black outside the soft edge', out, '#out', 0.95, 0.97, (c) => c[0] >= 18 && c[0] <= 32);
   await out.screenshot({ path: `${shots}/output.png` });
   await page.getByRole('button', { name: 'ดับทั้งหมด' }).click();
-  await out.waitForTimeout(300);
-  check('blackout clears the output', is(await pixel(out, '#out', 576 / 1920, 700 / 1080), [0, 0, 0]));
+  await shows('blackout clears the output', out, '#out', 576 / 1920, 700 / 1080, (c) => is(c, [0, 0, 0]));
   await page.getByRole('button', { name: 'ดับทั้งหมด' }).click();
   await page.getByRole('button', { name: 'โหมดโชว์' }).click();
   check('show mode locks editing', await page.getByRole('button', { name: 'ย้อนกลับ' }).isDisabled());
@@ -142,9 +148,9 @@ try {
   await app.close();
   ({ app, page } = await start());
   await page.getByRole('button', { name: 'Mapping' }).click();
-  await page.waitForTimeout(900);
+  await page.locator('.view polygon').nth(5).waitFor({ state: 'attached' });
   check('reopens the last work', (await page.locator('.view polygon').count()) === 6);
-  check('media still readable after reopening', is(await pixel(page, '.view canvas', 576 / 1920, 900 / 1080), [255, 255, 0]), await pixel(page, '.view canvas', 576 / 1920, 900 / 1080));
+  await shows('media still readable after reopening', page, '.view canvas', 576 / 1920, 900 / 1080, (c) => is(c, [255, 255, 0]));
   await app.close();
 } catch (e) {
   check('run', false, e.message.slice(0, 600));

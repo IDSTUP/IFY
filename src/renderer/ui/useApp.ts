@@ -40,7 +40,7 @@ export function useApp() {
 
   const load = useCallback(async (p: Project) => {
     await window.ify.allowMedia(mediaPaths(p));
-    engine.prune([]);
+    engine.setMedia([]);
     live.current.project = history.current.reset(p);
     setProject(p);
   }, [engine]);
@@ -65,7 +65,7 @@ export function useApp() {
 
   useEffect(() => {
     if (!ready) return;
-    engine.prune(project.clips);
+    engine.setMedia(project.clips);
     const t = setTimeout(() => void window.ify.autosave(serialize(project)), 500);
     return () => clearTimeout(t);
   }, [project, ready, engine]);

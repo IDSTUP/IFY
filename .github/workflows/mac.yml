@@ -23,7 +23,6 @@ jobs:
       - run: npm ci
       - run: npx install-electron
       - run: npm run typecheck && npm test
-      - run: brew list ffmpeg >/dev/null 2>&1 || brew install ffmpeg
       - run: npm run e2e
         timeout-minutes: 8
       - run: npm run build && npx electron-builder --mac zip --${{ matrix.arch }} --publish never

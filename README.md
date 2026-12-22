@@ -21,7 +21,7 @@ LED, Lighting, Laser, Dome, Simulation, Show/timeline, sync จากภาย�
 npm install
 npm start          # เปิดโปรแกรม
 npm test           # test ของระบบ slice ไฟล์งาน และนาฬิกา
-npm run e2e        # กดใช้โปรแกรมจริงทีละขั้น (ต้องมี ffmpeg)
+npm run e2e        # กดใช้โปรแกรมจริงทีละขั้น
 npm run dist:mac   # สร้างไฟล์ .zip สำหรับ Mac ลงใน release/
 ```
 

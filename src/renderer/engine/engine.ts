@@ -137,8 +137,11 @@ export class Engine {
     return m;
   }
 
-  /** Frees media that the project no longer lists. */
-  prune(clips: Clip[]) {
+  /**
+   * Loads every video and image the project lists, so that picking one during a show does not
+   * start from black, and frees the ones it no longer lists.
+   */
+  setMedia(clips: Clip[]) {
     const keep = new Set(clips.map((c) => c.id));
     for (const [id, m] of this.media) if (!keep.has(id)) {
       if (m.el instanceof HTMLVideoElement) { m.el.pause(); m.el.removeAttribute('src'); m.el.load(); }
@@ -146,6 +149,7 @@ export class Engine {
       this.media.delete(id);
       this.errors.delete(id);
     }
+    for (const clip of clips) if (clip.path) this.load(clip);
   }
 
   private drawClip(clip: Clip, out: Target, time: number, speed: number, playing: boolean): void {
