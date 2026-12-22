@@ -17,7 +17,7 @@ const check = (name, ok, detail = '') => { console.log(`${ok ? 'PASS' : 'FAIL'} 
 // machines without a GPU (CI virtual machines) need Chromium's software renderer
 const software = process.platform === 'linux' || process.env.IFY_SOFTWARE_GL === '1';
 const args = ['.', `--user-data-dir=${join(home, 'data')}`, ...(process.platform === 'linux' ? ['--no-sandbox'] : []),
-  ...(software ? ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] : [])];
+  ...(software ? ['--use-gl=angle', '--use-angle=swiftshader-webgl', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] : [])];
 const errors = [];
 const start = async () => {
   const app = await _electron.launch({ args });
@@ -25,7 +25,14 @@ const start = async () => {
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
   page.setDefaultTimeout(8000);
-  await page.getByRole('button', { name: 'Visual' }).waitFor();
+  try {
+    await page.getByRole('button', { name: 'Visual' }).waitFor();
+  } catch (e) {
+    console.log('window says:', await page.locator('body').innerText());
+    console.log('graphics:', JSON.stringify(await app.evaluate(({ app }) => app.getGPUFeatureStatus())));
+    await page.screenshot({ path: `${shots}/start.png` });
+    throw e;
+  }
   return { app, page };
 };
 
