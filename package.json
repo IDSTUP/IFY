@@ -1,0 +1,55 @@
+{
+  "name": "ify",
+  "productName": "IFY",
+  "version": "0.1.0",
+  "description": "Visual player and projection mapping",
+  "author": "IDSTUP",
+  "private": true,
+  "type": "module",
+  "main": "dist/main/main.js",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "start": "npm run build && electron .",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "e2e": "npm run build && node e2e/app.mjs",
+    "dist:mac": "npm run build && electron-builder --mac dmg pkg --x64 --arm64 --publish never"
+  },
+  "build": {
+    "appId": "app.ify.studio",
+    "files": [
+      "dist/**",
+      "package.json"
+    ],
+    "directories": {
+      "output": "release"
+    },
+    "mac": {
+      "identity": "-",
+      "category": "public.app-category.video",
+      "artifactName": "IFY-${version}-mac-${arch}.${ext}",
+      "hardenedRuntime": false
+    },
+    "pkg": {
+      "isRelocatable": false,
+      "isVersionChecked": false
+    }
+  },
+  "devDependencies": {
+    "@fontsource/ibm-plex-mono": "^5.3.2",
+    "@fontsource/ibm-plex-sans-thai": "^5.3.1",
+    "@types/earcut": "^3.0.0",
+    "@types/node": "^22.20.8",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "earcut": "^3.3.0",
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0",
+    "esbuild": "^0.28.2",
+    "playwright-core": "1.63",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "typescript": "^5.9.3",
+    "vitest": "^5.1.2"
+  }
+}

@@ -1,0 +1,74 @@
+name: Mac app
+on:
+  pull_request:
+  push:
+    branches: [master]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  # makes the app to download; each is packaged on its own kind of Mac
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-15-intel, arch: x64, label: intel }
+          - { os: macos-15, arch: arm64, label: apple-silicon }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm run typecheck && npm test
+      - run: npm run build && npx electron-builder --mac dmg pkg --${{ matrix.arch }} --publish never
+        env:
+          # signing is ad-hoc (no certificate), so pull request builds are signed too
+          CSC_FOR_PULL_REQUEST: 'true'
+      - name: Install from the PKG and open the DMG
+        run: |
+          sudo installer -pkg release/*.pkg -target /
+          codesign --verify --deep --strict --verbose=2 /Applications/IFY.app
+          hdiutil attach release/*.dmg -mountpoint /tmp/ify-dmg -nobrowse -readonly
+          codesign --verify --deep --strict --verbose=2 /tmp/ify-dmg/IFY.app
+          hdiutil detach /tmp/ify-dmg
+      # uploaded as they are (not zipped), so each downloads as a file that opens directly
+      - uses: actions/upload-artifact@v7
+        with:
+          path: release/*.dmg
+          archive: false
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        with:
+          path: release/*.pkg
+          archive: false
+          if-no-files-found: error
+  # drives the real app. Both run on Apple Silicon, the Intel app under Rosetta: GitHub's
+  # Intel Macs are virtual machines with no usable GPU, where Electron cannot draw WebGL.
+  e2e:
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x64, arm64]
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npx install-electron
+        env:
+          ELECTRON_INSTALL_ARCH: ${{ matrix.arch }}
+      - run: npm run e2e
+        env:
+          IFY_EXPECT_ARCH: ${{ matrix.arch }}
+        # the Intel app under Rosetta is many times slower than native
+        timeout-minutes: 20
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screens-${{ matrix.arch }}
+          path: e2e/shots
