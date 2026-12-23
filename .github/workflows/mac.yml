@@ -23,15 +23,28 @@ jobs:
         with: { node-version: 22, cache: npm }
       - run: npm ci
       - run: npm run typecheck && npm test
-      - run: npm run build && npx electron-builder --mac zip --${{ matrix.arch }} --publish never
+      - run: npm run build && npx electron-builder --mac dmg pkg --${{ matrix.arch }} --publish never
         env:
           # signing is ad-hoc (no certificate), so pull request builds are signed too
           CSC_FOR_PULL_REQUEST: 'true'
-      - run: codesign --verify --deep --strict --verbose=2 release/mac*/IFY.app
-      - uses: actions/upload-artifact@v4
+      - name: Install from the PKG and open the DMG
+        run: |
+          sudo installer -pkg release/*.pkg -target /
+          codesign --verify --deep --strict --verbose=2 /Applications/IFY.app
+          hdiutil attach release/*.dmg -mountpoint /tmp/ify-dmg -nobrowse -readonly
+          codesign --verify --deep --strict --verbose=2 /tmp/ify-dmg/IFY.app
+          hdiutil detach /tmp/ify-dmg
+      # uploaded as they are (not zipped), so each downloads as a file that opens directly
+      - uses: actions/upload-artifact@v7
         with:
-          name: IFY-mac-${{ matrix.label }}
-          path: release/*.zip
+          path: release/*.dmg
+          archive: false
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        with:
+          path: release/*.pkg
+          archive: false
+          if-no-files-found: error
   # drives the real app. Both run on Apple Silicon, the Intel app under Rosetta: GitHub's
   # Intel Macs are virtual machines with no usable GPU, where Electron cannot draw WebGL.
   e2e:
